@@ -51,7 +51,9 @@ class ModelConfig:
         self.num_hidden_layers = int(cfg["num_hidden_layers"])
         self.intermediate_size = int(cfg["intermediate_size"])
         self.vocab_size = int(cfg["vocab_size"])
-        self.head_dim = self.hidden_size // self.num_attention_heads
+        # Some models (Qwen3) specify head_dim explicitly and it may differ
+        # from hidden_size // num_attention_heads.
+        self.head_dim = int(cfg.get("head_dim", self.hidden_size // self.num_attention_heads))
         self.rms_norm_eps = float(cfg.get("rms_norm_eps", 1e-6))
         self.rope_theta = float(cfg.get("rope_theta", 10000.0))
         self.tie_word_embeddings = bool(cfg.get("tie_word_embeddings", False))

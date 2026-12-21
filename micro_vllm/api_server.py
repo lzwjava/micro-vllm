@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import time
 import uuid
+from collections.abc import Mapping
 from typing import AsyncIterator, List, Optional, Union
 
 import uvicorn
@@ -71,8 +72,10 @@ def _sampling_params(req, engine: AsyncLLMEngine) -> SamplingParams:
 
 def _tokenize_chat(engine: AsyncLLMEngine, messages: List[ChatMessage]) -> List[int]:
     msgs = [{"role": m.role, "content": m.content} for m in messages]
-    ids = engine.tokenizer.apply_chat_template(msgs, tokenize=True, add_generation_prompt=True)
-    return [int(x) for x in ids]
+    out = engine.tokenizer.apply_chat_template(msgs, tokenize=True, add_generation_prompt=True)
+    if isinstance(out, Mapping):
+        out = out["input_ids"]
+    return [int(x) for x in out]
 
 
 def _tokenize_prompt(engine: AsyncLLMEngine, prompt: Union[str, List[int]]) -> List[int]:
@@ -151,7 +154,8 @@ async def _stream_completion(engine: AsyncLLMEngine, model: str, prompt_ids: Lis
     rid = f"cmpl-{uuid.uuid4().hex}"
     created = int(time.time())
     full_ids: List[int] = []
-    prev_text = engine.tokenizer.decode(prompt_ids, skip_special_tokens=True) if echo else ""
+    prompt_text = engine.tokenizer.decode(prompt_ids, skip_special_tokens=True) if echo else ""
+    prev_text = prompt_text
 
     def sse(obj: dict) -> str:
         return f"data: {json.dumps(obj)}\n\n"
@@ -159,16 +163,16 @@ async def _stream_completion(engine: AsyncLLMEngine, model: str, prompt_ids: Lis
     if echo:
         yield sse({
             "id": rid, "object": "text_completion", "created": created, "model": model,
-            "choices": [{"index": 0, "text": prev_text, "finish_reason": None}],
+            "choices": [{"index": 0, "text": prompt_text, "finish_reason": None}],
         })
 
     async for o in engine.generate(rid, prompt_ids, sp):
         if o.token_id is not None:
             full_ids.append(o.token_id)
-            new_text = engine.tokenizer.decode(full_ids, skip_special_tokens=True)
-            delta = new_text[len(prev_text) - (len(prev_text) if echo else 0):] if echo else new_text
-            if echo:
-                prev_text = new_text
+            gen_text = engine.tokenizer.decode(full_ids, skip_special_tokens=True)
+            full_text = prompt_text + gen_text
+            delta = full_text[len(prev_text):]
+            prev_text = full_text
             yield sse({
                 "id": rid, "object": "text_completion", "created": created, "model": model,
                 "choices": [{"index": 0, "text": delta, "finish_reason": None}],

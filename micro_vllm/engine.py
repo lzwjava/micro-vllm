@@ -127,8 +127,9 @@ class LLMEngine:
         seq.tokens.append(tok)
         sp = seq.sampling_params
         reason: Optional[str] = None
+        is_special_stop = tok in self.eos_ids or (sp.stop_token_ids and tok in sp.stop_token_ids)
 
-        if tok in self.eos_ids or (sp.stop_token_ids and tok in sp.stop_token_ids):
+        if is_special_stop:
             reason = "stop"
         elif seq.generated_len >= sp.max_tokens:
             reason = "length"
@@ -141,8 +142,12 @@ class LLMEngine:
         if reason is not None:
             self.scheduler.mark_finished(seq, reason)
 
-        token_text = self.tokenizer.decode([tok], skip_special_tokens=False)
-        outputs.append(RequestOutput(seq.request_id, tok, reason, token_text))
+        if is_special_stop:
+            # EOS / special stop tokens are not emitted as content.
+            outputs.append(RequestOutput(seq.request_id, None, reason))
+        else:
+            token_text = self.tokenizer.decode([tok], skip_special_tokens=False)
+            outputs.append(RequestOutput(seq.request_id, tok, reason, token_text))
 
 
 class AsyncLLMEngine:

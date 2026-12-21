@@ -15,6 +15,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from . import paged_attn as pa
 from .config import ModelConfig
 
 
@@ -65,7 +66,7 @@ class RMSNorm(nn.Module):
 
 
 class Attention(nn.Module):
-    def __init__(self, cfg: ModelConfig, qkv_bias: bool):
+    def __init__(self, cfg: ModelConfig, qkv_bias: bool, qk_norm: bool = False):
         super().__init__()
         h = cfg.hidden_size
         self.n_heads = cfg.num_attention_heads
@@ -78,14 +79,19 @@ class Attention(nn.Module):
         self.k_proj = nn.Linear(h, self.n_kv_heads * self.head_dim, bias=qkv_bias)
         self.v_proj = nn.Linear(h, self.n_kv_heads * self.head_dim, bias=qkv_bias)
         self.o_proj = nn.Linear(self.n_heads * self.head_dim, h, bias=False)
+        # Qwen3 applies per-head RMSNorm to Q and K before RoPE.
+        self.q_norm = RMSNorm(self.head_dim, cfg.rms_norm_eps) if qk_norm else None
+        self.k_norm = RMSNorm(self.head_dim, cfg.rms_norm_eps) if qk_norm else None
 
     def forward(self, h, positions, cos, sin, k_cache, v_cache, block_table, seq_lens, prefill):
-        from . import paged_attn as pa
-
         bsz, q_len, _ = h.shape
         q = self.q_proj(h).view(bsz, q_len, self.n_heads, self.head_dim).transpose(1, 2)
         k = self.k_proj(h).view(bsz, q_len, self.n_kv_heads, self.head_dim).transpose(1, 2)
         v = self.v_proj(h).view(bsz, q_len, self.n_kv_heads, self.head_dim).transpose(1, 2)
+
+        if self.q_norm is not None:
+            q = self.q_norm(q)
+            k = self.k_norm(k)
 
         q, k = apply_rotary(q, k, cos, sin)
 
@@ -121,10 +127,10 @@ class MLP(nn.Module):
 
 
 class DecoderLayer(nn.Module):
-    def __init__(self, cfg: ModelConfig, qkv_bias: bool):
+    def __init__(self, cfg: ModelConfig, qkv_bias: bool, qk_norm: bool = False):
         super().__init__()
         self.input_layernorm = RMSNorm(cfg.hidden_size, cfg.rms_norm_eps)
-        self.self_attn = Attention(cfg, qkv_bias)
+        self.self_attn = Attention(cfg, qkv_bias, qk_norm)
         self.post_attention_layernorm = RMSNorm(cfg.hidden_size, cfg.rms_norm_eps)
         self.mlp = MLP(cfg)
 
@@ -139,10 +145,10 @@ class DecoderLayer(nn.Module):
 
 
 class Qwen2Model(nn.Module):
-    def __init__(self, cfg: ModelConfig, qkv_bias: bool):
+    def __init__(self, cfg: ModelConfig, qkv_bias: bool, qk_norm: bool = False):
         super().__init__()
         self.embed_tokens = nn.Embedding(cfg.vocab_size, cfg.hidden_size)
-        self.layers = nn.ModuleList([DecoderLayer(cfg, qkv_bias) for _ in range(cfg.num_hidden_layers)])
+        self.layers = nn.ModuleList([DecoderLayer(cfg, qkv_bias, qk_norm) for _ in range(cfg.num_hidden_layers)])
         self.norm = RMSNorm(cfg.hidden_size, cfg.rms_norm_eps)
 
     def forward(self, input_ids, positions, cos, sin, k_caches, v_caches, block_table, seq_lens, prefill):
@@ -153,10 +159,10 @@ class Qwen2Model(nn.Module):
 
 
 class LlamaQwenForCausalLM(nn.Module):
-    def __init__(self, cfg: ModelConfig, qkv_bias: bool):
+    def __init__(self, cfg: ModelConfig, qkv_bias: bool, qk_norm: bool = False):
         super().__init__()
         self.cfg = cfg
-        self.model = Qwen2Model(cfg, qkv_bias)
+        self.model = Qwen2Model(cfg, qkv_bias, qk_norm)
         self.lm_head = nn.Linear(cfg.hidden_size, cfg.vocab_size, bias=False)
 
     def forward(self, input_ids, positions, cos, sin, k_caches, v_caches, block_table, seq_lens, prefill):
@@ -175,9 +181,10 @@ class ModelRunner:
         state_dict = _load_state_dict(cfg.model)
         keys = set(state_dict.keys())
         qkv_bias = any(".q_proj.bias" in k for k in keys)
+        qk_norm = any(".q_norm.weight" in k for k in keys)
         cfg.qkv_bias = qkv_bias
 
-        self.model = LlamaQwenForCausalLM(cfg, qkv_bias)
+        self.model = LlamaQwenForCausalLM(cfg, qkv_bias, qk_norm)
         if cfg.tie_word_embeddings and "lm_head.weight" not in keys:
             # Tied embeddings: the lm_head shares the embedding table. The forward
             # pass uses ``embed_tokens.weight`` directly, so this is only here to
