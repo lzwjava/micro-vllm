@@ -1,0 +1,6 @@
+torch
+transformers
+safetensors
+fastapi
+uvicorn
+pydantic
