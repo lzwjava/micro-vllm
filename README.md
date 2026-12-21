@@ -55,6 +55,23 @@ curl http://localhost:8000/v1/chat/completions \
   }'
 ```
 
+## Benchmark
+
+`bench.py` measures engine startup, prefill/decode throughput, TTFT/TPOT, the
+speedup from continuous batching (vs. running requests one at a time), and an
+optional HuggingFace `transformers.generate()` baseline.
+
+```bash
+# 32 concurrent requests, 256-token prompts, 128 new tokens each
+python bench.py --model Qwen/Qwen2.5-0.5B-Instruct --concurrency 32 \
+    --prompt-len 256 --max-tokens 128 --prefill-only --compare-hf
+```
+
+Useful flags: `--concurrency`, `--prompt-len`, `--max-tokens`,
+`--no-sequential`, `--prefill-only`, `--compare-hf`, `--json out.json`,
+`--gpu-memory-utilization` (lower it if a large prefill batch OOMs — the prefill
+forward materializes logits for every prompt token).
+
 ## Scope / simplifications vs. real vLLM
 
 - **Attention kernel**: pages are *gathered* into a contiguous tensor before
