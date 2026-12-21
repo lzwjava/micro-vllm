@@ -7,6 +7,29 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 
+def resolve_model_path(model_id: str) -> str:
+    """Resolve a model id to a local directory.
+
+    Accepts either a local path (containing ``config.json``) or a HuggingFace
+    hub id such as ``Qwen/Qwen2.5-0.5B-Instruct``.  Hub ids are resolved from the
+    local cache first (no network), falling back to a download.
+    """
+    if os.path.isfile(os.path.join(model_id, "config.json")):
+        return model_id
+    try:
+        from huggingface_hub import snapshot_download
+    except ImportError as e:  # pragma: no cover
+        raise FileNotFoundError(
+            f"'{model_id}' is not a local model directory and huggingface_hub "
+            "is not installed to download it. Pass a local path or install "
+            "huggingface_hub (pip install huggingface_hub)."
+        ) from e
+    try:
+        return snapshot_download(model_id, local_files_only=True)
+    except Exception:
+        return snapshot_download(model_id)
+
+
 @dataclass
 class ModelConfig:
     """Resolved model configuration (architecture + derived sizes)."""
@@ -42,6 +65,7 @@ class ModelConfig:
         return getattr(torch, self.dtype)
 
     def load(self) -> "ModelConfig":
+        self.model = resolve_model_path(self.model)
         path = os.path.join(self.model, "config.json")
         with open(path, "r", encoding="utf-8") as f:
             cfg = json.load(f)

@@ -8,7 +8,7 @@ from typing import AsyncIterator, List, Optional
 
 import torch
 
-from .config import EngineArgs, ModelConfig
+from .config import EngineArgs, ModelConfig, resolve_model_path
 from .model import ModelRunner
 from .paged_attn import BlockManager
 from .sampler import SamplingParams, sample
@@ -70,7 +70,7 @@ class LLMEngine:
     def _load_tokenizer(self, path: str):
         from transformers import AutoTokenizer
 
-        return AutoTokenizer.from_pretrained(path, trust_remote_code=True)
+        return AutoTokenizer.from_pretrained(resolve_model_path(path), trust_remote_code=True)
 
     def _collect_eos_ids(self) -> set:
         ids = set()
