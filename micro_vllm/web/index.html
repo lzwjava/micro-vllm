@@ -1,0 +1,500 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>micro-vllm chat</title>
+<style>
+  :root {
+    --bg: #0e1116;
+    --panel: #151a22;
+    --panel-2: #1b2230;
+    --border: #262f3d;
+    --text: #e6edf3;
+    --muted: #8b98a9;
+    --accent: #4f9cf9;
+    --accent-soft: #1d3350;
+    --user: #1d3350;
+    --ok: #3fb950;
+    --err: #f85149;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    display: flex;
+    flex-direction: column;
+    overscroll-behavior: none;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 18px;
+    border-bottom: 1px solid var(--border);
+    background: linear-gradient(var(--panel), var(--bg));
+  }
+  header h1 {
+    font-size: 15px;
+    font-weight: 650;
+    margin: 0;
+    letter-spacing: .2px;
+  }
+  header h1 span { color: var(--accent); }
+  .badge {
+    font: 12px/1 var(--mono);
+    color: var(--muted);
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 5px 10px;
+    white-space: nowrap;
+  }
+  .spacer { flex: 1; }
+  #status {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  #status .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--muted);
+    box-shadow: 0 0 0 0 transparent;
+  }
+  #status.online .dot { background: var(--ok); }
+  #status.offline .dot { background: var(--err); }
+
+  button {
+    font: inherit;
+    color: var(--text);
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 7px 13px;
+    cursor: pointer;
+    transition: background .12s, border-color .12s, opacity .12s;
+  }
+  button:hover { background: #232c3b; border-color: #334054; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #04121f;
+    font-weight: 600;
+  }
+  button.primary:hover { background: #6bb0ff; border-color: #6bb0ff; }
+
+  #messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 22px 0 8px;
+    scrollbar-width: thin;
+    scrollbar-color: #2b3546 transparent;
+  }
+  .row {
+    display: flex;
+    gap: 12px;
+    max-width: 880px;
+    margin: 0 auto 18px;
+    padding: 0 20px;
+  }
+  .avatar {
+    flex: 0 0 28px;
+    height: 28px;
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    font-size: 12px;
+    font-weight: 700;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    user-select: none;
+  }
+  .row.user .avatar { background: var(--user); color: #a9cbff; border-color: #2b4a70; }
+  .row.assistant .avatar { background: #14251a; color: #7ee098; border-color: #24452e; }
+  .bubble {
+    flex: 1;
+    min-width: 0;
+    padding: 2px 2px 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .bubble pre {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 11px 13px;
+    overflow-x: auto;
+    margin: 8px 0;
+    font: 13px/1.5 var(--mono);
+    white-space: pre;
+  }
+  .bubble code {
+    font: 13px/1.4 var(--mono);
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 1px 5px;
+  }
+  .bubble pre code { background: none; border: 0; padding: 0; }
+  .meta {
+    font: 11px/1 var(--mono);
+    color: var(--muted);
+    margin-top: 7px;
+    display: flex;
+    gap: 12px;
+  }
+  .caret {
+    display: inline-block;
+    width: 7px; height: 15px;
+    margin-left: 1px;
+    background: var(--accent);
+    vertical-align: -2px;
+    animation: blink 1s steps(2, start) infinite;
+  }
+  @keyframes blink { to { visibility: hidden; } }
+
+  .err {
+    color: var(--err);
+    font: 13px/1.5 var(--mono);
+  }
+
+  #empty {
+    max-width: 880px;
+    margin: 12vh auto 0;
+    padding: 0 20px;
+    text-align: center;
+    color: var(--muted);
+  }
+  #empty h2 { font-size: 17px; color: var(--text); font-weight: 600; margin: 0 0 6px; }
+  #empty p { margin: 0 0 18px; }
+  #empty .chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+  #empty .chips button { font-size: 13px; padding: 6px 12px; }
+
+  footer {
+    border-top: 1px solid var(--border);
+    background: var(--panel);
+    padding: 12px 20px 14px;
+  }
+  .composer {
+    max-width: 880px;
+    margin: 0 auto;
+    display: flex;
+    gap: 10px;
+    align-items: flex-end;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 8px 8px 8px 14px;
+    transition: border-color .12s;
+  }
+  .composer:focus-within { border-color: #3a4c66; }
+  #prompt {
+    flex: 1;
+    resize: none;
+    border: 0;
+    outline: 0;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    max-height: 180px;
+    padding: 6px 0;
+  }
+  #prompt::placeholder { color: #64707f; }
+  .controls {
+    max-width: 880px;
+    margin: 9px auto 0;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 12px;
+    color: var(--muted);
+    flex-wrap: wrap;
+  }
+  .controls label { display: flex; align-items: center; gap: 7px; }
+  .controls input[type="range"] { width: 84px; accent-color: var(--accent); }
+  .controls input[type="number"] { width: 66px; }
+  .controls input[type="number"], .controls input[type="range"] {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    color: var(--text);
+    font: 12px/1 var(--mono);
+    padding: 5px 7px;
+  }
+  .controls output { font: 12px/1 var(--mono); color: var(--text); min-width: 26px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>micro<span>-</span>vllm</h1>
+  <span class="badge" id="model">…</span>
+  <div class="spacer"></div>
+  <div id="status"><span class="dot"></span><span id="statusText">connecting</span></div>
+  <button id="clear" title="Clear conversation">Clear</button>
+</header>
+
+<main id="messages"></main>
+<div id="empty">
+  <h2>A minimal vLLM, in your browser</h2>
+  <p>PagedAttention + continuous batching, from scratch.</p>
+  <div class="chips">
+    <button data-say="Explain PagedAttention in two sentences.">Explain PagedAttention</button>
+    <button data-say="Write a haiku about GPUs.">Haiku about GPUs</button>
+    <button data-say="What is continuous batching and why does it help?">Why continuous batching?</button>
+  </div>
+</div>
+
+<footer>
+  <div class="composer">
+    <textarea id="prompt" rows="1" placeholder="Send a message…  (Enter to send, Shift+Enter for newline)"></textarea>
+    <button id="send" class="primary">Send</button>
+  </div>
+  <div class="controls">
+    <label>temp <input id="temperature" type="range" min="0" max="1.5" step="0.05" value="0.7"><output id="temperatureOut">0.70</output></label>
+    <label>max tokens <input id="maxTokens" type="number" min="1" max="4096" step="16" value="256"></label>
+    <label>top-p <input id="topP" type="range" min="0.05" max="1" step="0.05" value="1"><output id="topPOut">1.00</output></label>
+    <div class="spacer"></div>
+    <button id="reset">New chat</button>
+  </div>
+</footer>
+
+<script>
+(() => {
+  "use strict";
+
+  const $ = (id) => document.getElementById(id);
+  const messagesEl = $("messages");
+  const emptyEl = $("empty");
+  const promptEl = $("prompt");
+  const sendBtn = $("send");
+  const modelEl = $("model");
+  const statusEl = $("status");
+  const statusText = $("statusText");
+
+  const state = { history: [], model: null, busy: false, ctrl: null };
+
+  // ---------------------------------------------------------------- markdown-lite
+  const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  function renderMarkdown(src) {
+    // split fenced code blocks, escape everything, then inline formatting
+    const parts = src.split(/```/);
+    return parts
+      .map((part, i) => {
+        if (i % 2 === 1) {
+          const nl = part.indexOf("\n");
+          const lang = nl >= 0 ? part.slice(0, nl).trim() : "";
+          const code = nl >= 0 ? part.slice(nl + 1) : part;
+          return `<pre><code${lang ? ` data-lang="${esc(lang)}"` : ""}>${esc(code.replace(/\n$/, ""))}</code></pre>`;
+        }
+        return esc(part)
+          .replace(/`([^`\n]+)`/g, "<code>$1</code>")
+          .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+      })
+      .join("");
+  }
+
+  // ---------------------------------------------------------------- rendering
+  function addRow(role, text) {
+    emptyEl.style.display = "none";
+    const row = document.createElement("div");
+    row.className = `row ${role}`;
+    row.innerHTML = `<div class="avatar">${role === "user" ? "YOU" : "AI"}</div>
+      <div class="bubble"><div class="content"></div><div class="meta"></div></div>`;
+    const content = row.querySelector(".content");
+    content.innerHTML = renderMarkdown(text || "");
+    messagesEl.appendChild(row);
+    scrollIfPinned();
+    return { row, content, meta: row.querySelector(".meta") };
+  }
+
+  let pinned = true;
+  messagesEl.addEventListener("scroll", () => {
+    pinned = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 80;
+  });
+  function scrollIfPinned() {
+    if (pinned) messagesEl.scrollTop = messagesEl.scrollHeight;
+  }
+
+  // ---------------------------------------------------------------- health / models
+  async function boot() {
+    try {
+      const r = await fetch("/v1/models");
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const j = await r.json();
+      const m = j.data && j.data[0] && j.data[0].id;
+      state.model = m || "default";
+      modelEl.textContent = state.model;
+      statusEl.className = "online";
+      statusText.textContent = "ready";
+    } catch (e) {
+      statusEl.className = "offline";
+      statusText.textContent = "unreachable";
+      modelEl.textContent = "no model";
+    }
+  }
+
+  // ---------------------------------------------------------------- chat
+  async function send(text) {
+    if (state.busy || !text.trim()) return;
+    state.busy = true;
+    state.ctrl = new AbortController();
+    sendBtn.textContent = "Stop";
+    sendBtn.classList.remove("primary");
+
+    const userText = text.trim();
+    addRow("user", userText);
+    state.history.push({ role: "user", content: userText });
+    promptEl.value = "";
+    autosize();
+    pinned = true;
+
+    const { content, meta } = addRow("assistant", "");
+    content.innerHTML = '<span class="caret"></span>';
+
+    const t0 = performance.now();
+    let ttft = null, out = "", chunks = 0;
+
+    try {
+      const res = await fetch("/v1/chat/completions", {
+        method: "POST",
+        signal: state.ctrl.signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: state.model || "default",
+          messages: state.history,
+          stream: true,
+          temperature: parseFloat($("temperature").value),
+          top_p: parseFloat($("topP").value),
+          max_tokens: Math.max(1, parseInt($("maxTokens").value, 10) || 256),
+        }),
+      });
+      if (!res.ok || !res.body) {
+        throw new Error(`server returned HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+
+        let idx;
+        while ((idx = buf.indexOf("\n\n")) >= 0) {
+          const block = buf.slice(0, idx).trim();
+          buf = buf.slice(idx + 2);
+          for (const line of block.split("\n")) {
+            if (!line.startsWith("data:")) continue;
+            const data = line.slice(5).trim();
+            if (data === "[DONE]") continue;
+            let obj;
+            try { obj = JSON.parse(data); } catch { continue; }
+            const ch = obj.choices && obj.choices[0];
+            if (!ch) continue;
+            const delta = ch.delta ? ch.delta.content : undefined;
+            if (delta) {
+              if (ttft === null) ttft = performance.now() - t0;
+              out += delta;
+              chunks++;
+              content.innerHTML = renderMarkdown(out) + '<span class="caret"></span>';
+              scrollIfPinned();
+            }
+            if (ch.finish_reason) {
+              meta.dataset.finish = ch.finish_reason;
+            }
+          }
+        }
+      }
+
+      content.innerHTML = renderMarkdown(out) || '<span style="color:var(--muted)">(empty response)</span>';
+      state.history.push({ role: "assistant", content: out });
+
+      const total = (performance.now() - t0) / 1000;
+      const tps = out ? chunks / Math.max(total - (ttft || 0) / 1000, 1e-3) : 0;
+      const bits = [];
+      if (ttft !== null) bits.push(`ttft ${(ttft / 1000).toFixed(2)}s`);
+      if (out) bits.push(`${tps.toFixed(1)} tok/s`);
+      bits.push(`total ${total.toFixed(2)}s`);
+      if (meta.dataset.finish === "length") bits.push("hit max tokens");
+      meta.textContent = bits.join(" · ");
+    } catch (e) {
+      const aborted = e.name === "AbortError";
+      content.innerHTML = out ? renderMarkdown(out) : "";
+      if (!aborted) {
+        const div = document.createElement("div");
+        div.className = "err";
+        div.textContent = `error: ${e.message}`;
+        content.appendChild(div);
+      } else if (out) {
+        state.history.push({ role: "assistant", content: out });
+      }
+      meta.textContent = aborted ? "stopped" : "";
+      scrollIfPinned();
+    } finally {
+      state.busy = false;
+      state.ctrl = null;
+      sendBtn.textContent = "Send";
+      sendBtn.classList.add("primary");
+      promptEl.focus();
+    }
+  }
+
+  // ---------------------------------------------------------------- ui wiring
+  function autosize() {
+    promptEl.style.height = "auto";
+    promptEl.style.height = Math.min(promptEl.scrollHeight, 180) + "px";
+  }
+  promptEl.addEventListener("input", autosize);
+  promptEl.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      send(promptEl.value);
+    }
+  });
+  sendBtn.addEventListener("click", () => {
+    if (state.busy) { state.ctrl && state.ctrl.abort(); return; }
+    send(promptEl.value);
+  });
+
+  $("temperature").addEventListener("input", (e) => {
+    $("temperatureOut").textContent = Number(e.target.value).toFixed(2);
+  });
+  $("topP").addEventListener("input", (e) => {
+    $("topPOut").textContent = Number(e.target.value).toFixed(2);
+  });
+
+  function reset() {
+    if (state.ctrl) state.ctrl.abort();
+    state.history = [];
+    messagesEl.innerHTML = "";
+    emptyEl.style.display = "";
+    promptEl.value = "";
+    autosize();
+    promptEl.focus();
+  }
+  $("reset").addEventListener("click", reset);
+  $("clear").addEventListener("click", reset);
+
+  emptyEl.addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-say]");
+    if (b) send(b.dataset.say);
+  });
+
+  boot();
+  promptEl.focus();
+})();
+</script>
+</body>
+</html>

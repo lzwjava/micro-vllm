@@ -5,11 +5,12 @@ import json
 import time
 import uuid
 from collections.abc import Mapping
+from pathlib import Path
 from typing import AsyncIterator, List, Optional, Union
 
 import uvicorn
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from .config import EngineArgs
@@ -208,6 +209,9 @@ async def _completion_response(engine: AsyncLLMEngine, model: str, prompt_ids: L
 
 # --------------------------------------------------------------------------- app
 
+_WEB_DIR = Path(__file__).resolve().parent / "web"
+
+
 def create_app(args: EngineArgs) -> FastAPI:
     app = FastAPI(title="micro-vllm", version="0.1.0")
     engine = AsyncLLMEngine(args)
@@ -216,6 +220,12 @@ def create_app(args: EngineArgs) -> FastAPI:
     @app.on_event("startup")
     async def _startup():
         engine.start()
+
+    @app.get("/", include_in_schema=False)
+    @app.get("/chat", include_in_schema=False)
+    async def chat_ui():
+        # Minimal single-file chat page, served from the same origin (no CORS, no deps).
+        return FileResponse(_WEB_DIR / "index.html", media_type="text/html")
 
     @app.get("/health")
     async def health():
