@@ -62,7 +62,9 @@ class RMSNorm(nn.Module):
         self.eps = eps
 
     def forward(self, x):
-        return x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps) * self.weight
+        # normalize in fp32: fp16 accumulation of the mean squares loses too much precision
+        xf = x.float()
+        return ((xf * torch.rsqrt(xf.pow(2).mean(-1, keepdim=True) + self.eps)) * self.weight.float()).to(x.dtype)
 
 
 class Attention(nn.Module):
