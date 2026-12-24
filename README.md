@@ -27,6 +27,7 @@ micro_vllm/
   scheduler.py    Sequence state + continuous-batching scheduler
   engine.py       LLMEngine (sync) + AsyncLLMEngine (streaming loop)
   api_server.py   FastAPI OpenAI-compatible server
+  web/index.html  single-file chat UI served at /
   __main__.py     CLI
 ```
 
@@ -54,6 +55,12 @@ curl http://localhost:8000/v1/chat/completions \
     "temperature": 0.7
   }'
 ```
+
+## Chat UI
+
+The server also serves a tiny single-file chat page (no build step, no deps) at
+`/` — open <http://localhost:8000/> once `serve` is running. It streams tokens
+over SSE, keeps multi-turn history, and shows TTFT / tok-per-second / total time per reply.
 
 ## Benchmark
 
