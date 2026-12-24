@@ -59,7 +59,8 @@ curl http://localhost:8000/v1/chat/completions \
 ## Chat UI
 
 The server also serves a tiny single-file chat page (no build step, no deps) at
-`/` — open <http://localhost:8000/> once `serve` is running. It streams tokens
+`/` — open <http://localhost:8000/> once `serve` is running.
+Live instance: <https://vllm.lzwjava.com/> (Qwen2.5-0.5B-Instruct, fp16). It streams tokens
 over SSE, keeps multi-turn history, and shows TTFT / tok-per-second / total time per reply.
 
 ## Benchmark
